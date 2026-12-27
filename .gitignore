@@ -1,0 +1,14 @@
+# Never commit patient data, pipeline output or the pseudonym key
+*.csv
+*.zip
+*.duckdb
+*.key
+/data/
+/output/
+/.secrets/
+
+.venv/
+__pycache__/
+.pytest_cache/
+.claude/
+/The challenge.pdf
