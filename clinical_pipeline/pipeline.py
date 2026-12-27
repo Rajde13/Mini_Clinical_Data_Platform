@@ -22,8 +22,9 @@ def run_pipeline(data: Path, out: Path, key_file: Path | None = None) -> dict:
     started = time.perf_counter()
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    draft = out / f"{DATABASE}.draft"
-    draft.unlink(missing_ok=True)
+    # Written under draft names first, so a failed run leaves the previous output as it was.
+    draft, draft_rejects = out / f"{DATABASE}.draft", out / f"{REJECTS}.draft"
+    _discard(draft, draft_rejects)
 
     con = duckdb.connect(":memory:")
     try:
@@ -31,27 +32,39 @@ def run_pipeline(data: Path, out: Path, key_file: Path | None = None) -> dict:
         con.execute("SET preserve_insertion_order = false")
         rows_read = load_folder(con, data)
         scanner = Normalizer(con).run()
-        con.execute(f"ATTACH '{draft.as_posix().replace(chr(39), chr(39) * 2)}' AS clean")
+        con.execute(f"ATTACH {_quoted(draft)} AS clean")
         _publish_tables(con, Pseudonymizer(load_key(key_file)))
         report = _report(con, rows_read)
         _check_for_leaks(con, scanner)
-        con.execute(f"COPY (SELECT * FROM clean.rejected_rows ORDER BY ALL) TO "
-                    f"'{(out / REJECTS).as_posix().replace(chr(39), chr(39) * 2)}' (HEADER)")
+        con.execute(
+            f"COPY (SELECT * FROM clean.rejected_rows ORDER BY ALL) TO {_quoted(draft_rejects)} (FORMAT csv, HEADER)"
+        )
         con.execute("DETACH clean")
     except Exception:
         con.close()
-        draft.unlink(missing_ok=True)
+        _discard(draft, draft_rejects)
         raise
     con.close()
 
     try:
         os.replace(draft, out / DATABASE)
     except PermissionError:
-        draft.unlink(missing_ok=True)
+        _discard(draft, draft_rejects)
         raise PipelineError(f"{out / DATABASE} is in use. Stop the web server, then run again.") from None
+    os.replace(draft_rejects, out / REJECTS)
     report["seconds"] = round(time.perf_counter() - started, 1)
     (out / REPORT).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
+
+
+def _discard(*paths: Path) -> None:
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def _quoted(path: Path) -> str:
+    """A path as an SQL string."""
+    return "'" + path.as_posix().replace("'", "''") + "'"
 
 
 def _publish_tables(con, pseudonymizer: Pseudonymizer) -> None:
