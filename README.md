@@ -2,6 +2,8 @@
 
 Turns four raw patient files into one clean, private dataset that answers questions with counts, never records.
 
+**[Try the online demo](https://rajde13.github.io/Mini_Clinical_Data_Platform/).** It uses invented patients, so its numbers are not the challenge answer.
+
 ## Set up
 
 Needs Python 3.12. From this folder, in PowerShell:
@@ -30,6 +32,7 @@ This cleans the data, checks it for leaked identifiers and prints the answer to 
 | `python -m clinical_pipeline bad-inputs` | Send bad data and unsafe queries, and show each response |
 | `python scripts/verify_answer.py <folder>` | Recount the answer from the raw files, sharing no code with the pipeline |
 | `python -m pytest` | Run the automated tests |
+| `python scripts/build_site.py` | Build the online demo in `_site/` from invented patients |
 
 Stop the web server before running the pipeline again.
 
@@ -57,5 +60,6 @@ The secret key behind the made-up IDs is created in `.secrets/pseudonym.key` on 
 | `clinical_pipeline/query.py` | Counts, the limit of 10, the combination guard |
 | `clinical_pipeline/api.py`, `static/` | API and web page |
 | `clinical_pipeline/badinputs.py` | The bad inputs |
+| `scripts/build_site.py`, `site/` | The online demo, which counts in the browser because GitHub Pages cannot run Python |
 
 See [WRITEUP.md](docs/WRITEUP.md) for the design and AI log, and [DEMO.md](docs/DEMO.md) for the live demo.
