@@ -8,6 +8,14 @@ function make(tag, text = "", className = "") {
   return element;
 }
 
+const format = (number) => number.toLocaleString("en");
+const sentence = (text) => text[0].toUpperCase() + text.slice(1);
+
+function percent(part, whole) {
+  const share = (100 * part) / whole;
+  return share > 0 && share < 0.1 ? "under 0.1%" : `${Number(share.toFixed(1))}%`;
+}
+
 async function request(url, options) {
   let response;
   try {
@@ -22,7 +30,7 @@ async function request(url, options) {
 
 // -- The question -------------------------------------------------------------
 
-let researchQuestion;
+let researchQuestion; // the study question and its answer, as the server sent them
 let labUnits = new Map();
 
 function fillSelect(select, choices) {
@@ -80,18 +88,36 @@ function readQuestion() {
   return query;
 }
 
+/** One headline and one line of explanation: the shape every answer shares. */
+function say(headline, detail, className = "headline") {
+  $("answer").replaceChildren(make("p", headline, className), make("p", detail));
+}
+
 function showAnswer({ status, count, message }) {
-  if (status !== "answered") return $("answer").replaceChildren(make("p", message, "refused"));
-  const line = make("p", "", "count");
-  line.append(make("strong", count.toLocaleString("en")), " patients match");
-  $("answer").replaceChildren(line);
+  if (status === "answered") {
+    say(format(count), total ? `of ${format(total)} patients match (${percent(count, total)})` : "patients match", "figure");
+    return drawCrowd(count);
+  }
+  say("Count refused", sentence(message.replace(/^Refused: /, "")));
+  drawCrowd(null);
+}
+
+function showProblem(headline, message) {
+  say(headline, message, "headline failed");
+  drawCrowd(null);
+}
+
+/** An old answer must not sit beside a changed question. */
+function clearAnswer() {
+  say("Question changed", "Count again to see the answer.", "headline waiting");
+  drawCrowd(null);
 }
 
 async function ask(event) {
   event.preventDefault();
   const query = readQuestion();
   if (!Object.keys(query).length) {
-    $("answer").replaceChildren(make("p", "Choose a diagnosis, a drug or a lab test first."));
+    say("Nothing to count yet", "Choose a diagnosis, a drug or a lab test first.");
     return;
   }
   const button = event.submitter ?? $("question").querySelector("button");
@@ -103,86 +129,173 @@ async function ask(event) {
       body: JSON.stringify(query),
     }));
   } catch (error) {
-    $("answer").replaceChildren(make("p", error.message, "refused"));
+    showProblem("Could not count", error.message);
   } finally {
     button.disabled = false;
   }
 }
 
-/** An old answer must not sit under a changed question. */
-function clearAnswer() {
-  $("answer").replaceChildren(make("p", "Press Count patients to see the answer."));
-}
+// -- The crowd: one dot per patient --------------------------------------------
 
-// -- The report ---------------------------------------------------------------
+let total = 0; // patients in the dataset, once the report has loaded
+let matched = null; // null when there is no count to show
 
-function row(cells) {
-  const line = document.createElement("tr");
-  for (const cell of cells) {
-    const isNumber = typeof cell === "number";
-    line.append(make("td", isNumber ? cell.toLocaleString("en") : cell, isNumber ? "number" : ""));
+/**
+ * Fills as many dots as there are matches, always from the left. The page only ever knows
+ * the count, so a dot cannot stand for a particular person.
+ */
+function drawCrowd(count = matched) {
+  matched = count;
+  $("crowd").hidden = !total;
+  const canvas = $("dots");
+  const width = canvas.clientWidth;
+  if (!total || !width) return;
+
+  const pitch = Math.min(24, Math.max(5, Math.sqrt((width * Math.min(400, width)) / total)));
+  const columns = Math.floor(width / pitch);
+  const rows = Math.ceil(total / columns);
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = rows * pitch * scale;
+  canvas.style.height = `${rows * pitch}px`;
+
+  const style = getComputedStyle(document.documentElement);
+  const pen = canvas.getContext("2d");
+  pen.scale(scale, scale);
+  for (let i = 0; i < total; i++) {
+    pen.fillStyle = style.getPropertyValue(i < (count ?? 0) ? "--match" : "--crowd");
+    pen.beginPath();
+    pen.arc((Math.floor(i / rows) + 0.5) * pitch, ((i % rows) + 0.5) * pitch, pitch * 0.34, 0, 2 * Math.PI);
+    pen.fill();
   }
-  return line;
+  const everyone = `One dot per patient, ${format(total)} in all.`;
+  $("dots-caption").textContent = count === null ? everyone : `${everyone} Blue shows how many match, not which ones.`;
+  canvas.setAttribute("aria-label", count === null ? everyone : `${format(count)} of ${format(total)} dots are filled.`);
 }
 
-const ACTIONS = { rejected: "Rejected", removed: "Removed", changed: "Corrected", flagged: "Kept and noted" };
+// -- The cleaning log ---------------------------------------------------------
+
+const GROUPS = [
+  ["Left out", ["rejected", "removed"]],
+  ["Corrected", ["changed"]],
+  ["Kept and noted", ["flagged"]],
+];
 
 function showReport({ files, rules }) {
-  $("files").replaceChildren(...files.map((f) => row([f.file, f.read, f.kept, f.left_out])));
-  $("rules").replaceChildren(...rules.map((r) => {
-    const line = row([r.why, r.file, ACTIONS[r.action], r.rows ?? "under 10"]);
-    line.lastChild.className = "number";
+  const sum = (key) => files.reduce((all, file) => all + file[key], 0);
+  const rowsRead = new Map(files.map((f) => [f.file, f.read]));
+  $("cleaning-title").textContent = `${format(sum("left_out"))} rows left out`;
+  $("cleaning-note").textContent = `Of ${format(sum("read"))} read. Each one is logged with its reason.`;
+  $("files-table").hidden = false;
+  $("files").replaceChildren(...files.map((f) => {
+    const line = document.createElement("tr");
+    line.append(make("td", f.file), make("td", format(f.read), "number"), make("td", format(f.left_out), "number"));
     return line;
+  }));
+  $("rules").replaceChildren(...GROUPS.flatMap(([title, actions]) => {
+    const found = rules.filter((r) => actions.includes(r.action)).sort((a, b) => (b.rows ?? 0) - (a.rows ?? 0));
+    if (!found.length) return [];
+    const group = document.createElement("section");
+    const list = document.createElement("ul");
+    list.append(...found.map((r) => showRule(r, rowsRead.get(r.file))));
+    group.append(make("h3", title), list);
+    return group;
   }));
 }
 
-// -- Bad inputs ---------------------------------------------------------------
+function showRule({ why, file, rows }, read) {
+  const [finding, ...rest] = why.split("; ");
+  const share = rows === null ? `in ${file}.` : `${percent(rows, read)} of ${file}.`;
+  const treatment = rest.length ? ` ${sentence(rest.join("; "))}.` : "";
+  const item = document.createElement("li");
+  item.append(
+    make("span", rows === null ? "under 10" : format(rows), "rows number"),
+    make("span", finding),
+    make("span", sentence(share) + treatment, "detail"),
+  );
+  return item;
+}
 
-async function runBadInputs() {
-  $("run-bad").disabled = true;
-  $("bad-summary").className = "";
-  $("bad-summary").textContent = "Running…";
-  $("bad-results").replaceChildren();
+// -- Bad-input tests ----------------------------------------------------------
+
+async function runTests() {
+  $("run-tests").disabled = true;
+  $("tests-title").className = "";
+  $("tests-title").textContent = "Running";
+  $("test-results").replaceChildren();
   try {
     const results = await request("/api/bad-inputs", { method: "POST" });
     const passed = results.filter((r) => r.passed).length;
-    $("bad-summary").textContent = `${passed} of ${results.length} handled as expected.`;
-    $("bad-results").replaceChildren(...results.map((r) => {
-      const item = document.createElement("li");
-      item.append(
-        make("h3", r.name),
-        make("p", r.given, "given"),
-        make("p", r.observed),
-        make("span", r.passed ? "Handled" : "Not handled", r.passed ? "verdict" : "verdict failed"),
-      );
-      return item;
-    }));
+    $("tests-title").textContent = `${passed} of ${results.length} handled`;
+    $("tests-title").className = passed === results.length ? "" : "failed";
+    $("run-tests").textContent = "Run again";
+    $("test-results").replaceChildren(...results.map(showTest));
   } catch (error) {
-    $("bad-summary").className = "error";
-    $("bad-summary").textContent = error.message;
+    $("tests-title").className = "failed";
+    $("tests-title").textContent = "Tests did not run";
+    $("test-results").replaceChildren(make("li", error.message));
   } finally {
-    $("run-bad").disabled = false;
+    $("run-tests").disabled = false;
   }
+}
+
+function showTest({ name, given, observed, passed }) {
+  const item = document.createElement("li");
+  const input = document.createElement("div");
+  input.append(make("h3", name), make("p", given, "detail"));
+  item.append(input, make("p", passed ? observed : `Not handled. ${observed}`, passed ? "" : "failed"));
+  return item;
 }
 
 // -- Start --------------------------------------------------------------------
 
+function showView() {
+  const links = [...document.querySelectorAll("nav a")];
+  const current = links.find((link) => link.hash === location.hash) ?? links[0];
+  for (const link of links) {
+    link.toggleAttribute("aria-current", false);
+    $(`view-${link.hash.slice(1)}`).hidden = link !== current;
+  }
+  current.setAttribute("aria-current", "page");
+  window.scrollTo(0, 0);
+  drawCrowd(); // a hidden canvas has no width to draw into
+}
+
+async function loadReport() {
+  try {
+    const report = await request("/api/report");
+    total = report.files.find((f) => f.file === "patients")?.kept ?? 0;
+    showReport(report);
+  } catch (error) {
+    $("cleaning-title").textContent = "Log not loaded";
+    $("cleaning-title").className = "failed";
+    $("cleaning-note").textContent = error.message;
+  }
+}
+
+async function loadQuestion() {
+  try {
+    const [options, research] = await Promise.all([request("/api/options"), request("/api/research-question")]);
+    labUnits = new Map(options.labs.map((l) => [l.code, l.unit]));
+    fillSelect($("diagnosis"), options.diagnoses.map((d) => ({ value: d.code, label: d.name })));
+    fillSelect($("drug"), options.drugs.map((d) => ({ value: d, label: d })));
+    fillSelect($("lab"), options.labs.map((l) => ({ value: l.code, label: l.name })));
+    researchQuestion = research;
+    showQuestion(research.query);
+    $("fields").disabled = false;
+    showAnswer(research.answer);
+  } catch (error) {
+    showProblem("Page not loaded", error.message);
+  }
+}
+
 $("question").addEventListener("submit", ask);
 $("question").addEventListener("input", () => { updateParts(); clearAnswer(); });
-$("reset").addEventListener("click", () => { showQuestion(researchQuestion); clearAnswer(); });
-$("run-bad").addEventListener("click", runBadInputs);
+$("reset").addEventListener("click", () => { showQuestion(researchQuestion.query); showAnswer(researchQuestion.answer); });
+$("run-tests").addEventListener("click", runTests);
+window.addEventListener("hashchange", showView);
+window.addEventListener("resize", () => drawCrowd());
 
-try {
-  const [options, research, report] = await Promise.all(
-    ["/api/options", "/api/research-question", "/api/report"].map((url) => request(url)),
-  );
-  labUnits = new Map(options.labs.map((l) => [l.code, l.unit]));
-  fillSelect($("diagnosis"), options.diagnoses.map((d) => ({ value: d.code, label: d.name })));
-  fillSelect($("drug"), options.drugs.map((d) => ({ value: d, label: d })));
-  fillSelect($("lab"), options.labs.map((l) => ({ value: l.code, label: l.name })));
-  researchQuestion = research.query;
-  showQuestion(researchQuestion);
-  showReport(report);
-} catch (error) {
-  $("answer").replaceChildren(make("p", error.message, "refused"));
-}
+showView();
+await loadReport(); // first, because the answer is shown against the size of the dataset
+await loadQuestion();

@@ -75,7 +75,7 @@ RESEARCH_QUESTION = CountQuery(
 
 
 class CombinationGuard:
-    """Stops subtraction attacks: ask for 70 people, then 66 of them, and 4 are exposed.
+    """Stops subtraction attacks: ask for 100 people, then 99 of them, and one is exposed.
 
     It remembers who was in each released count. A new group is refused if it sits inside
     (or around) a released group with 1 to 9 people between them, or if the two groups

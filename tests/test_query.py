@@ -64,6 +64,12 @@ def test_unknown_filters_are_errors(client, body):
     assert client.post("/api/count", json=body).status_code == 422
 
 
+def test_not_a_number_is_an_error_not_a_crash(client):
+    body = '{"lab": {"code": "4548-4", "operator": ">", "value": NaN}}'
+    reply = client.post("/api/count", content=body, headers={"Content-Type": "application/json"})
+    assert reply.status_code == 422
+
+
 def test_sql_in_a_code_is_only_text(client):
     assert ask(client, "x' OR '1'='1")["status"] == "refused"
 

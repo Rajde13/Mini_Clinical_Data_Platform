@@ -16,7 +16,7 @@ Python loads the CSV files into an in-memory DuckDB database, so raw data is nev
 | Stop date before start | 70 | Start kept, stop blanked |
 | Creatinine above 20 mg/dL | 179 | Kept and marked suspect |
 
-Blank stop dates mean "ongoing". Dates and timestamps both become the calendar date as written. All 371,210 drug names are reduced to generic ingredients.
+Blank stop dates mean "ongoing". No record had a blank result or an unknown patient; either would be rejected and logged. Dates and timestamps both become the calendar date as written. All 371,210 drug names are reduced to generic ingredients.
 
 **Privacy.** IDs, names, addresses and ID numbers become keyed (HMAC) made-up IDs. Birth dates, places and spending are dropped, and ages stop at 90. Each patient's dates move back by one fixed amount. Ages are calculated first, because leap years could otherwise move someone across the 18-year limit. A final scan stops the run if an original identifier appears in the clean dataset.
 

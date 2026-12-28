@@ -2,8 +2,9 @@
 import json
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .badinputs import run_bad_inputs
@@ -18,6 +19,12 @@ def create_app(out: Path) -> FastAPI:
     out = Path(out)
     engine = QueryEngine(out / DATABASE, out / LEDGER)
     app = FastAPI(title="Clinical counts", description="Counts of patients. Never individual records.")
+
+    @app.exception_handler(RequestValidationError)
+    def invalid_question(_: Request, error: RequestValidationError) -> JSONResponse:
+        """Say what is wrong without repeating the input, which may not even be valid JSON (NaN)."""
+        problems = [{"where": list(e["loc"]), "problem": e["msg"]} for e in error.errors()]
+        return JSONResponse({"detail": problems}, status_code=422)
 
     @app.post("/api/count")
     def count(query: CountQuery) -> Answer:
