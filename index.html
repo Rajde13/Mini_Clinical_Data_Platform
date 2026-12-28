@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinical counts</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="demo-api.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<p class="notice">Demo with invented patients, so the numbers here are not the challenge answer. <a href="https://github.com/Rajde13/Mini_Clinical_Data_Platform">Code and write-up</a></p>
+<header>
+  <h1>Clinical counts</h1>
+  <nav aria-label="Views">
+    <a href="#count">Count</a>
+    <a href="#cleaning">Cleaning log</a>
+    <a href="#tests">Bad-input tests</a>
+  </nav>
+</header>
+
+<main>
+  <section id="view-count" class="view count" aria-labelledby="count-title">
+    <h2 id="count-title" class="visually-hidden">Count patients</h2>
+    <form id="question">
+      <fieldset id="fields" disabled>
+        <legend class="visually-hidden">Who to count</legend>
+        <div class="group">
+          <label for="diagnosis">Diagnosis</label>
+          <select id="diagnosis"><option value="">Any or none</option></select>
+        </div>
+        <div class="group">
+          <label for="drug">Drug started</label>
+          <select id="drug"><option value="">Any or none</option></select>
+          <div id="age-part" class="inline">
+            <label for="age">Age at first dose</label>
+            <input id="age" type="number" min="0" max="90" aria-describedby="age-suffix">
+            <span id="age-suffix">or over</span>
+          </div>
+        </div>
+        <div class="group">
+          <label for="lab">Lab test</label>
+          <select id="lab"><option value="">Any or none</option></select>
+          <div id="lab-part">
+            <div class="inline">
+              <select id="operator" aria-label="Comparison">
+                <option value="&gt;">Above</option>
+                <option value="&gt;=">At or above</option>
+                <option value="&lt;">Below</option>
+                <option value="&lt;=">At or below</option>
+              </select>
+              <input id="value" type="number" step="any" required aria-label="Lab value" aria-describedby="unit">
+              <span id="unit"></span>
+            </div>
+            <select id="timing" aria-label="When the test was taken">
+              <option value="after">On a later day than the first dose</option>
+              <option value="any">On any date</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="submit">Count patients</button>
+          <button type="button" class="quiet" id="reset">Reset</button>
+        </div>
+      </fieldset>
+    </form>
+    <div class="result">
+      <div id="answer" role="status"><p class="headline">Loading</p></div>
+      <figure id="crowd" hidden>
+        <canvas id="dots" role="img"></canvas>
+        <figcaption id="dots-caption"></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="view-cleaning" class="view cleaning" aria-labelledby="cleaning-title" hidden>
+    <div class="summary">
+      <h2 id="cleaning-title">Loading</h2>
+      <p id="cleaning-note"></p>
+      <table id="files-table" hidden>
+        <thead><tr><th scope="col">File</th><th scope="col" class="number">Rows read</th><th scope="col" class="number">Left out</th></tr></thead>
+        <tbody id="files"></tbody>
+      </table>
+    </div>
+    <div id="rules"></div>
+  </section>
+
+  <section id="view-tests" class="view tests" aria-labelledby="tests-title" hidden>
+    <div class="summary">
+      <h2 id="tests-title" role="status">Recorded results</h2>
+      <p id="tests-note">Invented bad files and unsafe questions, sent through the real pipeline when this site was built.</p>
+      <button type="button" id="run-tests">Show the results</button>
+    </div>
+    <ul id="test-results"></ul>
+  </section>
+</main>
+</body>
+</html>
